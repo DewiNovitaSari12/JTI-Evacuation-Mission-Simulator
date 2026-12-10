@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Misi Evakuasi JTI</title>
+<meta name="claude:search" content="A mission-style emergency evacuation simulator drawn on a two-floor grid map of a campus building, where 1 grid cell equals 1 metre. The user sets a walker's mass, height, health and stair sizes, picks a start room, blocks stairs or places obstacles, and an A* search picks the fastest stairs. It shows hand calculations with straight-line motion and Newton's second law beside a time-step simulation, with the percentage difference, like a physics lab tool crossed with a top-down game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clear, calm mission tool for a physics project, game-like but readable.
+   IDEA: the green emergency-exit sign and a building evacuation plan.
+   PICTURE: the floor 6 and floor 5 grid maps, with the walker moving along the chosen route.
+   COLOUR and TYPE: exit-sign green, white, alarm red for blocked things; Barlow Condensed titles, Inter body.
+   LAYOUT: green band with title and levels, maps, then mission panel beside the settings, then hand calculations. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f6,#0e1512);--card:light-dark(#ffffff,#16201b);--ink:light-dark(#14201a,#e6efe9);--mut:light-dark(#5b6b62,#9db0a5);--line:light-dark(#d8e1db,#2a3830);--green:#0a7a45;--green2:light-dark(#0a7a45,#2fc27a);--red:#e0402a;--wall:light-dark(#22302a,#05090a);--room:light-dark(#ffffff,#1c2924);--cor:light-dark(#e7eee9,#26352e);--path:light-dark(#1f6fd6,#62aef5);--me:#e0402a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--green2);outline-offset:2px}
+.small{font-size:13px;color:var(--mut)}
+.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--green);color:#fff}
+.top h1{font-size:clamp(34px,5vw,52px)}
+.top p{margin:6px 0 0;max-width:70ch;color:#dff5e8}
+.levels{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.lv{border:1px solid #ffffff55;border-radius:999px;padding:6px 14px;font-size:14px;color:#dff5e8}
+.lv.on{background:#fff;color:var(--green);font-weight:700;border-color:#fff}
+.sign{display:inline-flex;align-items:center;gap:10px}
+.sign svg{width:46px;height:46px;flex:none}
+</style>
+<header class="top band"><div class="wrap">
+  <div class="sign">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="8" fill="#fff"/><circle cx="20" cy="10" r="4" fill="#0a7a45"/><path d="M19 15l-6 6 3 2 4-4 1 9-6 10 3 2 6-9 4 9 3-1-4-12 1-6 3 4h6v-3h-5l-5-7z" fill="#0a7a45"/><path d="M34 22v18h8V8h-8v8" stroke="#0a7a45" stroke-width="2.5" fill="none"/></svg>
+    <h1>Misi Evakuasi JTI</h1>
+  </div>
+  <p>Bawa peserta dari ruangan di lantai 6 ke tangga turun lantai 5 secepat mungkin. A* membandingkan tiga tangga berdasarkan waktu tempuh, bukan hanya jarak. Skala: 1 kotak = 1 m.</p>
+  <div class="levels">
+    <span class="lv on">Level 1 · Lantai 6 → 5</span>
+    <span class="lv">Level 2 · 5 → 4 (terkunci)</span>
+    <span class="lv">Level 3 · 4 → 3 (terkunci)</span>
+    <span class="lv">Level 4 · 3 → 2 (terkunci)</span>
+    <span class="lv">Level 5 · 2 → 1 (terkunci)</span>
+  </div>
+</div></header>
+
+<style>
+.maps{display:grid;gap:14px}
+.mapcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.maphead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.maphead h2{font-size:26px}
+canvas.map{display:block;width:100%;touch-action:manipulation;cursor:crosshair;border-radius:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{display:flex;align-items:center;gap:6px;padding:0 14px;min-height:44px;cursor:pointer;font-size:15px}
+.seg input{accent-color:var(--green)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="band" style="padding-bottom:0"><div class="wrap maps">
+  <div class="tools">
+    <span class="seg" role="radiogroup" aria-label="Mode klik peta">
+      <label><input type="radio" name="mode" value="start" checked> Klik = titik start</label>
+      <label><input type="radio" name="mode" value="obs"> Klik = rintangan</label>
+    </span>
+    <label class="small" for="room">Ruang start</label>
+    <select id="room" style="min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px"></select>
+    <button id="clearObs" type="button">Hapus rintangan</button>
+  </div>
+  <div class="mapcard">
+    <div class="maphead"><h2>Lantai 6 · start</h2><span class="small">Klik ruangan atau koridor untuk memindahkan titik start</span></div>
+    <canvas class="map" id="c6" aria-label="Denah grid lantai 6"></canvas>
+  </div>
+  <div class="mapcard">
+    <div class="maphead"><h2>Lantai 5 · tujuan: tangga turun berikutnya</h2><span class="small">Kalau tangga di lantai 5 ditutup, peserta pindah ke tangga lain</span></div>
+    <canvas class="map" id="c5" aria-label="Denah grid lantai 5"></canvas>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--green)"></i>Tangga</span>
+    <span><i style="background:var(--path)"></i>Rute tercepat</span>
+    <span><i style="background:var(--me)"></i>Peserta / rintangan / tangga ditutup</span>
+    <span><i style="background:var(--wall)"></i>Dinding</span>
+    <span><i style="background:#8a948f"></i>Lift (tidak dipakai saat evakuasi)</span>
+  </div>
+  <p class="small" style="margin:6px 0 0">Denah diluruskan dari gedung yang melengkung. Ukuran ruang (6 m × 6 m), koridor 2 m dan panjang gedung 74 m masih perkiraan: ganti dengan hasil ukur meteran di <code>LAYOUT</code> pada kode.</p>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h2{font-size:28px;margin-bottom:10px}
+.hud{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+.hud div{border:1px solid var(--line);border-radius:10px;padding:10px}
+.hud b{display:block;font:700 clamp(26px,4vw,34px)/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.hud span{font-size:13px;color:var(--mut)}
+.stage{font-weight:600;min-height:1.6em}
+.bar{height:8px;background:var(--cor);border-radius:99px;overflow:hidden;margin:6px 0 12px}
+.bar i{display:block;height:100%;width:0;background:var(--green2)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.go{background:var(--green);color:#fff;border-color:var(--green)}
+.done{background:light-dark(#e6f6ec,#173326);border:1px solid var(--green2);border-radius:10px;padding:12px;margin-top:12px;display:none}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:12px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-size:13px;color:var(--mut);font-weight:600}
+tr.best td{background:light-dark(#e6f6ec,#173326);font-weight:600}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.f label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:4px}
+.f input,.f select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--green)}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:14px 0 0;padding:10px 12px}
+legend{font-weight:600;padding:0 6px}
+.blk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.blk .chk{font-size:14px}
+</style>
+<section class="band"><div class="wrap two">
+  <div class="card">
+    <h2>Misi</h2>
+    <div class="stage" id="stage">Siap. Tekan Mulai misi.</div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="hud">
+      <div><b id="hT">0.0 s</b><span>waktu</span></div>
+      <div><b id="hV">0.00 m/s</b><span>kecepatan</span></div>
+      <div><b id="hS">0.0 m</b><span>jarak</span></div>
+    </div>
+    <div class="btns">
+      <button class="go" id="play" type="button">Mulai misi</button>
+      <button id="reset" type="button">Ulang</button>
+      <label class="small" style="display:flex;align-items:center;gap:6px">Putar
+        <select id="spd" style="min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option><option value="10">10×</option></select></label>
+    </div>
+    <div class="done" id="done"></div>
+    <h3 style="font-size:22px;margin-top:18px">Perbandingan rute</h3>
+    <div class="scroll"><table id="tbl"></table></div>
+    <p class="small">Selisih = |t program − t rumus| / t rumus × 100%. Program menghitung langkah demi langkah dengan Δt, rumus menghitung langsung per segmen lurus.</p>
+    <div class="btns"><button id="cpR" type="button">Salin tabel rute (CSV)</button><button id="cpF" type="button">Salin data waktu (CSV)</button></div>
+    <p class="small" id="cpMsg" role="status"></p>
+  </div>
+
+  <div class="card">
+    <h2>Peserta & pengaturan</h2>
+    <div class="f">
+      <label>Peserta (data ukur)<select id="preset"><option value="">Pilih…</option><option value="70.3,170,1.548,0.841">Atha · 70,3 kg, 170 cm</option><option value="65,172,1.176,0.754">Nabil · 65 kg, 172 cm</option><option value="55,159,1.412,1.284">Cantika · 55 kg, 159 cm</option></select></label>
+      <label>Kondisi<select id="kond"><option value="1">Sehat (100%)</option><option value="0.8">Lelah (80%)</option><option value="0.5">Cedera ringan (50%)</option></select></label>
+      <label>Massa m (kg)<input id="m" type="number" step="0.5" value="60"></label>
+      <label>Tinggi badan h (cm)<input id="h" type="number" step="1" value="165"></label>
+      <label>Gaya langkah F (N)<input id="F" type="number" step="1" value="60"></label>
+      <label>Langkah per detik f<input id="cad" type="number" step="0.1" value="2"></label>
+    </div>
+    <p class="small" style="margin:6px 0 0">Nilai contoh. Untuk uji nyata, isi data hasil ukur video di bawah.</p>
+    <label class="chk"><input id="meas" type="checkbox"> Pakai data hasil ukur (video 10 m dan 1 bagian tangga)</label>
+    <div class="f" id="measBox">
+      <label>v_max ukur (m/s)<input id="vmM" type="number" step="0.01" value="1.35"></label>
+      <label>a ukur (m/s²)<input id="aM" type="number" step="0.01" value="1.00"></label>
+      <label>v tangga ukur (m/s)<input id="vsM" type="number" step="0.01" value="0.70"></label>
+    </div>
+    <div class="f" style="margin-top:10px"><label>Δt program (s)<input id="dt" type="number" step="0.01" value="0.05"></label></div>
+    <fieldset><legend>Ukuran tangga per lantai</legend>
+      <div class="f">
+        <label>Utama: jumlah anak tangga n<input id="nM" type="number" value="24"></label>
+        <label>Darurat: jumlah anak tangga n<input id="nE" type="number" value="24"></label>
+        <label>Utama: tinggi riser (m)<input id="rM" type="number" step="0.001" value="0.175"></label>
+        <label>Darurat: tinggi riser (m)<input id="rE" type="number" step="0.001" value="0.165"></label>
+        <label>Utama: lebar tread (m)<input id="tM" type="number" step="0.001" value="0.348"></label>
+        <label>Darurat: lebar tread (m)<input id="tE" type="number" step="0.001" value="0.29"></label>
+        <label>Utama: panjang bordes (m)<input id="lM" type="number" step="0.01" value="1.65"></label>
+        <label>Darurat: panjang bordes (m)<input id="lE" type="number" step="0.01" value="1.35"></label>
+      </div>
+      <p class="small" style="margin:6px 0 0">Anak tangga, riser dan tread: hasil ukur kelompok (12 × 2 anak tangga per lantai). Panjang bordes masih perkiraan dari lebar tangga.</p>
+    </fieldset>
+    <fieldset><legend>Tangga ditutup</legend>
+      <div class="small">Lantai 6 → 5</div>
+      <div class="blk"><label class="chk"><input type="checkbox" id="b6L"> Kiri</label><label class="chk"><input type="checkbox" id="b6M"> Utama</label><label class="chk"><input type="checkbox" id="b6R"> Kanan</label></div>
+      <div class="small">Lantai 5 → 4</div>
+      <div class="blk"><label class="chk"><input type="checkbox" id="b5L"> Kiri</label><label class="chk"><input type="checkbox" id="b5M"> Utama</label><label class="chk"><input type="checkbox" id="b5R"> Kanan</label></div>
+    </fieldset>
+  </div>
+</div></section>
+
+<style>
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:10px}
+.calc .card{padding:14px}
+.calc h3{font-size:20px;margin-bottom:6px}
+.eq{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;background:var(--card)}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.lbl{color:var(--mut);font-family:Inter,sans-serif;font-size:13px;font-weight:600;display:block;margin-top:6px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:clamp(30px,4vw,40px)">Hitungan manual rute tercepat</h2>
+  <p class="small" style="margin:4px 0 0">Diketahui → Rumus → Substitusi → Jawab. Bisa dipakai sebagai contoh bagian Manual Calculations di laporan (hitung ulang sendiri dengan data kalian).</p>
+  <div class="calc" id="pcalc"></div>
+  <div id="segcalc"></div>
+</div></section>
+
+<script>
+{
+const W=74,H=18;
+const ST={L:'Tangga darurat kiri',M:'Tangga utama',R:'Tangga darurat kanan'};
+const $=id=>document.getElementById(id);
+const fx=(x,d=2)=>Number(x).toFixed(d);
+
+/* LAYOUT: x positions of room walls (metres). Change these after measuring. */
+const LEFT=[3,10,17,24,31],CORE=[31,34,39,42],RIGHT=[42,49,56,63,70];
+const NAMES={
+ 6:{top:['R. Dosen 1','R. Dosen 3','R. Jurusan TI','R. Program Studi','R. Baca','LSI 1','LSI 2','LSI 3'],bot:['R. Dosen 2','R. Dosen 4','R. Dosen 5','R. Dosen 6','R. Arsip','LPY 2','LPY 3','R. Workshop'],cl:'R. Rapat',cr:'Mushola JTI'},
+ 5:{top:['RT 1','RT 3','RT 5','RT 7','Ruang 5A','Ruang 5B','Ruang 5C','Ruang 5D'],bot:['RT 2','RT 4','RT 6','LPY 1','Ruang 5E','Ruang 5F','Ruang 5G','Ruang 5H'],cl:'R. Server',cr:'Ruang'}
+};
+function makeFloor(n){
+ const g=[...Array(H)].map(()=>Array(W).fill('#')),sid=[...Array(H)].map(()=>Array(W).fill('')),rooms=[];
+ const room=(x0,x1,y0,y1,name,door)=>{for(let y=y0+1;y<y1;y++)for(let x=x0+1;x<x1;x++)g[y][x]='.';
+  const cx=Math.floor((x0+x1)/2),cy=Math.floor((y0+y1)/2);rooms.push({name,x0,x1,y0,y1,cx,cy});
+  if(door)g[y0===0?y1:y0][cx]='D';};
+ for(let y=8;y<=9;y++)for(let x=1;x<=72;x++)g[y][x]='=';
+ for(let i=0;i<4;i++){room(LEFT[i],LEFT[i+1],0,7,n.top[i],1);room(RIGHT[i],RIGHT[i+1],0,7,n.top[4+i],1);
+  room(LEFT[i],LEFT[i+1],10,17,n.bot[i],1);room(RIGHT[i],RIGHT[i+1],10,17,n.bot[4+i],1);}
+ room(31,34,0,7,'Toilet',1);room(39,42,0,7,'Toilet',1);
+ room(34,39,0,7,'Tangga utama',0);for(let x=35;x<=38;x++){g[7][x]='D';for(let y=1;y<=3;y++){g[y][x]='S';sid[y][x]='M';}}
+ room(31,34,10,17,n.cl,1);room(39,42,10,17,n.cr,1);
+ for(let y=11;y<=14;y++)for(let x=35;x<=38;x++)g[y][x]='X';
+ for(let y=8;y<=9;y++)for(const x of [1,2,71,72]){g[y][x]='S';sid[y][x]=x<3?'L':'R';}
+ return {g,sid,rooms,obs:new Set()};
+}
+const FL={6:makeFloor(NAMES[6]),5:makeFloor(NAMES[5])};
+let start={x:20,y:4};
+
+const walk=(F,x,y)=>x>=0&&y>=0&&x<W&&y<H&&'.=DS'.includes(F.g[y][x])&&!F.obs.has(y*W+x);
+
+/* Binary heap for A* */
+function Heap(){const a=[];return{size:()=>a.length,push(v){a.push(v);let i=a.length-1;while(i){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p;}},
+ pop(){const t=a[0],l=a.pop();if(a.length){a[0]=l;let i=0;for(;;){let s=i;const L=2*i+1,R=L+1;if(L<a.length&&a[L][0]<a[s][0])s=L;if(R<a.length&&a[R][0]<a[s][0])s=R;if(s===i)break;[a[s],a[i]]=[a[i],a[s]];i=s;}}return t;}};}
+const D=[[1,0],[0,1],[-1,0],[0,-1]];
+/* A*: state = cell + walking direction, cost = time (1 m at v_max, plus time lost at each corner) */
+function astar(F,sx,sy,gid,P){
+ if(F.sid[sy][sx]===gid)return[[sx,sy]];
+ const goals=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.sid[y][x]===gid&&!F.obs.has(y*W+x))goals.push([x,y]);
+ if(!goals.length)return null;
+ const hf=(x,y)=>{let m=1e9;for(const[a,b]of goals)m=Math.min(m,Math.abs(a-x)+Math.abs(b-y));return m/P.vm;};
+ const gs=new Map(),prev=new Map(),done=new Set(),hp=Heap(),k0=(sy*W+sx)*5+4;
+ gs.set(k0,0);hp.push([hf(sx,sy),k0]);
+ while(hp.size()){
+  const[,k]=hp.pop();if(done.has(k))continue;done.add(k);
+  const d=k%5,c=(k-d)/5,x=c%W,y=(c-x)/W;
+  if(F.sid[y][x]===gid){const p=[];let q=k;while(q!==undefined){const cc=Math.floor(q/5);p.push([cc%W,Math.floor(cc/W)]);q=prev.get(q);}return p.reverse();}
+  for(let nd=0;nd<4;nd++){
+   if(d!==4&&nd===(d+2)%4)continue;
+   const nx=x+D[nd][0],ny=y+D[nd][1];
+   if(!walk(F,nx,ny))continue;
+   if(F.sid[ny][nx]&&F.sid[ny][nx]!==gid)continue;
+   const nk=(ny*W+nx)*5+nd,ng=gs.get(k)+1/P.vm+(d!==4&&nd!==d?P.pen:0);
+   if(ng<(gs.has(nk)?gs.get(nk):1e18)){gs.set(nk,ng);prev.set(nk,k);hp.push([ng+hf(nx,ny),nk]);}
+  }
+ }
+ return null;
+}
+function segs(p){const s=[];for(let i=1;i<p.length;i++){const dx=p[i][0]-p[i-1][0],dy=p[i][1]-p[i-1][1],l=s[s.length-1];
+ if(l&&l.dx===dx&&l.dy===dy)l.len++;else s.push({x0:p[i-1][0],y0:p[i-1][1],dx,dy,len:1});}return s;}
+
+/* Time of one straight segment: speed up (UALM), constant (ULM), slow down (UALM) */
+function T(s,v0,v1,vm,a){
+ const dA=(vm*vm-v0*v0)/(2*a),dD=(vm*vm-v1*v1)/(2*a);
+ if(dA+dD<=s)return{type:'trap',t:(vm-v0)/a+(s-dA-dD)/vm+(vm-v1)/a,dA,dD,dC:s-dA-dD,vp:vm};
+ const vp=Math.sqrt((2*a*s+v0*v0+v1*v1)/2);
+ if(vp>=Math.max(v0,v1))return{type:'tri',t:(vp-v0)/a+(vp-v1)/a,vp};
+ const ve=Math.sqrt(Math.max(0,v0*v0+(v1>v0?2:-2)*a*s));return{type:'one',t:Math.abs(ve-v0)/a,vp:ve};
+}
+function legItems(sg,vs,ve,P){return sg.map((g,i)=>{const v0=i?P.vc:vs,v1=i===sg.length-1?ve:P.vc;return{g,s:g.len,v0,v1,r:T(g.len,v0,v1,P.vm,P.a)};});}
+
+function params(){
+ const n=id=>parseFloat($(id).value)||0;
+ const m=Math.max(1,n('m')),h=n('h'),k=parseFloat($('kond').value),useM=$('meas').checked;
+ const stride=0.415*h/100,vw=stride*n('cad');
+ const vm=Math.max(0.1,(useM?n('vmM'):vw)*k),a=Math.max(0.05,useM?n('aM'):n('F')/m);
+ const vs=Math.max(0.05,useM?n('vsM')*k:0.55*vm),vc=0.5*vm;
+ const dd=(vm*vm-vc*vc)/(2*a),pen=2*(vm-vc)/a-2*dd/vm;
+ const stair=t=>{const N=n('n'+t),r=n('r'+t),tr=n('t'+t),l=n('l'+t),sl=Math.sqrt(tr*tr+r*r);return{N,r,tr,l,sl,s:N*sl+l};};
+ return{m,h,k,useM,stride,vw,vm,a,F:m*a,Fin:n('F'),vs,vc,pen,dt:Math.max(0.005,n('dt')),cad:n('cad'),stM:stair('M'),stE:stair('E')};
+}
+const blocked=(f,s)=>$('b'+f+s).checked;
+
+function routes(P){
+ const out=[];
+ for(const A of ['L','M','R']){
+  if(blocked(6,A))continue;
+  const p6=astar(FL[6],start.x,start.y,A,P);if(!p6)continue;
+  const arr=p6[p6.length-1],sA=(A==='M'?P.stM:P.stE).s;
+  const Bs=blocked(5,A)?['L','M','R'].filter(b=>b!==A&&!blocked(5,b)):[A];
+  for(const B of Bs){
+   let p5=[arr];if(B!==A){if(!walk(FL[5],arr[0],arr[1]))continue;p5=astar(FL[5],arr[0],arr[1],B,P);if(!p5)continue;}
+   const s6=segs(p6),s5=segs(p5),i6=legItems(s6,0,P.vc,P),i5=legItems(s5,P.vc,P.vc,P);
+   const man=i6.reduce((t,i)=>t+i.r.t,0)+sA/P.vs+i5.reduce((t,i)=>t+i.r.t,0);
+   const r={A,B,p6,p5,s6,s5,i6,i5,sA,d6:p6.length-1,d5:p5.length-1,c6:Math.max(0,s6.length-1),c5:Math.max(0,s5.length-1),man};
+   r.sim=simulate(r,P);out.push(r);
+  }
+ }
+ return out.sort((a,b)=>a.man-b.man);
+}
+/* Program result: move the walker in small steps of Δt */
+function simulate(r,P){
+ const fr=[],dt=P.dt;let t=0,v=0,dist=0;
+ const push=(fl,x,y,st)=>fr.push({t,fl,x,y,v,dist,st});
+ push(6,start.x,start.y,'Lantai 6 · berjalan ke '+ST[r.A].toLowerCase());
+ const leg=(fl,sg,ve,label)=>{sg.forEach((g,i)=>{const v1=i===sg.length-1?ve:P.vc;let x=0,n=0;
+  while(x<g.len-1e-9&&n++<1e6){const rem=g.len-x;
+   if(v>v1&&(v*v-v1*v1)/(2*P.a)>=rem)v=Math.max(v1,v-P.a*dt);else if(v<P.vm)v=Math.min(P.vm,v+P.a*dt);
+   const step=Math.min(v*dt,rem);x+=step;dist+=step;t+=dt;push(fl,g.x0+g.dx*x,g.y0+g.dy*x,label);}});};
+ leg(6,r.s6,P.vc,'Lantai 6 · berjalan ke '+ST[r.A].toLowerCase());
+ const e=r.p6[r.p6.length-1];v=P.vs;let s=0;
+ while(s<r.sA-1e-9){const step=Math.min(v*dt,r.sA-s);s+=step;dist+=step;t+=dt;fr.push({t,fl:'S',x:e[0],y:e[1],v,dist,st:'Menuruni '+ST[r.A].toLowerCase(),sp:s/r.sA});}
+ v=P.vc;
+ if(r.s5.length)leg(5,r.s5,P.vc,'Lantai 5 · pindah ke '+ST[r.B].toLowerCase());
+ fr.push({t,fl:5,x:r.p5[r.p5.length-1][0],y:r.p5[r.p5.length-1][1],v:0,dist,st:'Sampai di '+ST[r.B].toLowerCase()+' lantai 5'});
+ return{fr,total:t,dist};
+}
+
+/* Drawing */
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color;};
+function draw(fl,R,me){
+ const cv=$('c'+fl),F=FL[fl],cw=cv.clientWidth,cs=cw/W,dpr=window.devicePixelRatio||1;
+ cv.style.height=(cs*H)+'px';cv.width=cw*dpr;cv.height=cs*H*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);
+ const col={'#':css('--wall'),'.':css('--room'),'=':css('--cor'),'D':css('--cor'),'S':css('--green'),'X':'#8a948f'};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){c.fillStyle=col[F.g[y][x]];c.fillRect(x*cs,y*cs,cs+.5,cs+.5);}
+ c.strokeStyle='#ffffff88';c.lineWidth=1;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.g[y][x]==='S'){c.beginPath();c.moveTo(x*cs,y*cs+cs/2);c.lineTo(x*cs+cs,y*cs+cs/2);c.stroke();}
+ c.strokeStyle='#ffffffcc';c.lineWidth=1.2;for(const x0 of [35,37]){c.strokeRect(x0*cs+1,11*cs+1,2*cs-2,4*cs-2);c.beginPath();c.moveTo(x0*cs+1,11*cs+1);c.lineTo(x0*cs+2*cs-1,15*cs-1);c.moveTo(x0*cs+2*cs-1,11*cs+1);c.lineTo(x0*cs+1,15*cs-1);c.stroke();}
+ for(const k of F.obs){const x=k%W,y=(k-x)/W;c.fillStyle=css('--me');c.fillRect(x*cs+1,y*cs+1,cs-2,cs-2);}
+ for(const s of ['L','M','R'])if(blocked(fl,s)){c.fillStyle='#e0402acc';for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.sid[y][x]===s)c.fillRect(x*cs,y*cs,cs+.5,cs+.5);}
+ c.fillStyle=css('--ink');c.textAlign='center';c.textBaseline='middle';
+ for(const r of F.rooms){const w=(r.x1-r.x0-1)*cs-4;let fs=Math.min(12,cs*1.3);c.font=`600 ${fs}px Inter,sans-serif`;
+  while(fs>6&&c.measureText(r.name).width>w){fs-=.5;c.font=`600 ${fs}px Inter,sans-serif`;}
+  if(fs>6){c.fillStyle=r.name==='Tangga utama'?css('--green2'):css('--ink');c.fillText(r.name,(r.x0+r.x1)/2*cs+cs/2,(r.name==='Tangga utama'?5:r.cy)*cs+cs/2);}}
+ if(R){const p=fl===6?R.p6:R.p5;if(p.length>1){c.strokeStyle=css('--path');c.lineWidth=Math.max(2,cs*.35);c.lineJoin='round';c.beginPath();
+  p.forEach(([x,y],i)=>i?c.lineTo(x*cs+cs/2,y*cs+cs/2):c.moveTo(x*cs+cs/2,y*cs+cs/2));c.stroke();}}
+ if(fl===6){c.strokeStyle=css('--me');c.lineWidth=2;c.beginPath();c.arc(start.x*cs+cs/2,start.y*cs+cs/2,cs*.8,0,7);c.stroke();}
+ if(me&&(me.fl===fl||(me.fl==='S'&&fl===(me.sp<.5?6:5)))){c.fillStyle=css('--me');c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(me.x*cs+cs/2,me.y*cs+cs/2,Math.max(4,cs*.7),0,7);c.fill();c.stroke();}
+}
+
+/* State and UI */
+let P,RS=[],best=null,anim=null,frame=null;
+const roomSel=$('room');
+roomSel.innerHTML=FL[6].rooms.filter(r=>!/Tangga|Toilet/.test(r.name)).map(r=>`<option>${r.name}</option>`).join('')+'<option value="">(titik pilihan di peta)</option>';
+roomSel.value='R. Jurusan TI';
+const rs=FL[6].rooms.find(r=>r.name==='R. Jurusan TI');start={x:rs.cx,y:rs.cy};
+
+function render(){
+ P=params();$('measBox').style.opacity=P.useM?1:.55;
+ RS=routes(P);best=RS[0]||null;stop();frame=null;
+ draw(6,best,null);draw(5,best,null);
+ const rn=r=>r.A===r.B?ST[r.A]:ST[r.A]+' → '+ST[r.B];
+ $('tbl').innerHTML='<tr><th>Rute</th><th>Lt 6 (m)</th><th>Tikungan</th><th>Tangga (m)</th><th>Lt 5 (m)</th><th>t rumus</th><th>t program</th><th>Selisih</th></tr>'+
+  (RS.length?RS.map((r,i)=>`<tr class="${i?'':'best'}"><td>${i?'':'★ '}${rn(r)}</td><td>${r.d6}</td><td>${r.c6+r.c5}</td><td>${fx(r.sA)}</td><td>${r.d5}</td><td>${fx(r.man)} s</td><td>${fx(r.sim.total)} s</td><td>${fx(Math.abs(r.sim.total-r.man)/r.man*100)}%</td></tr>`).join(''):
+  '<tr><td colspan="8">Tidak ada rute: semua tangga tertutup atau terhalang rintangan.</td></tr>');
+ $('stage').textContent=best?`Rute tercepat: ${rn(best)} (${fx(best.man,1)} s). Tekan Mulai misi.`:'Tidak ada jalan keluar. Buka tangga atau hapus rintangan.';
+ $('done').style.display='none';hud(null);calc();save();
+}
+function hud(f){$('hT').textContent=fx(f?f.t:0,1)+' s';$('hV').textContent=fx(f?f.v:0)+' m/s';$('hS').textContent=fx(f?f.dist:0,1)+' m';
+ $('prog').style.width=(best&&f?f.t/best.sim.total*100:0)+'%';if(f)$('stage').textContent=f.st;}
+function stop(){if(anim)cancelAnimationFrame(anim);anim=null;$('play').textContent='Mulai misi';}
+$('play').onclick=()=>{
+ if(!best)return;if(anim){stop();return;}
+ const fr=best.sim.fr;let i=frame&&frame<fr.length-1?frame:0,t0=performance.now()-fr[i].t*1000/+$('spd').value;
+ $('play').textContent='Jeda';$('done').style.display='none';
+ const tick=now=>{const st=(now-t0)/1000*+$('spd').value;while(i<fr.length-1&&fr[i+1].t<=st)i++;frame=i;
+  const f=fr[i];draw(6,best,f);draw(5,best,f);hud(f);
+  if(i>=fr.length-1){stop();frame=null;const d=$('done');d.style.display='block';
+   d.innerHTML=`<b>Misi selesai.</b> Waktu program ${fx(best.sim.total)} s, waktu rumus ${fx(best.man)} s, selisih ${fx(Math.abs(best.sim.total-best.man)/best.man*100)}%. Jarak total ${fx(best.sim.dist,1)} m lewat ${ST[best.A].toLowerCase()}.`;return;}
+  anim=requestAnimationFrame(tick);};
+ anim=requestAnimationFrame(tick);
+};
+$('reset').onclick=()=>{render();};
+
+function calc(){
+ const p=P;
+ const card=(t,b)=>`<div class="card"><h3>${t}</h3><div class="eq">${b}</div></div>`;
+ let h=card('Kecepatan jalan',p.useM?`v_max ukur = ${fx($('vmM').value)} m/s<br>v_max = v_ukur × kondisi = ${fx($('vmM').value)} × ${p.k} = <b>${fx(p.vm)} m/s</b>`:
+  `panjang langkah L = 0,415 × h = 0,415 × ${fx(p.h/100)} m = ${fx(p.stride)} m<br>v = L × f = ${fx(p.stride)} × ${fx(p.cad,1)} = ${fx(p.vw)} m/s<br>v_max = v × kondisi = ${fx(p.vw)} × ${p.k} = <b>${fx(p.vm)} m/s</b>`);
+ h+=card('Percepatan (Hukum Newton II)',p.useM?`a ukur = <b>${fx(p.a)} m/s²</b><br>F = m × a = ${fx(p.m,1)} × ${fx(p.a)} = <b>${fx(p.F,1)} N</b>`:
+  `a = F / m = ${fx(p.Fin,1)} N / ${fx(p.m,1)} kg = <b>${fx(p.a)} m/s²</b>`);
+ h+=card('Tikungan dan tangga',`v_tikungan = 0,5 × v_max = 0,5 × ${fx(p.vm)} = <b>${fx(p.vc)} m/s</b><br>v_tangga = ${p.useM?'v_ukur × kondisi':'0,55 × v_max'} = <b>${fx(p.vs)} m/s</b>`);
+ const sc=(nm,s)=>`s = n × √(tread² + riser²) + bordes<br>= ${s.N} × √(${fx(s.tr,3)}² + ${fx(s.r,3)}²) + ${fx(s.l,2)}<br>= ${s.N} × ${fx(s.sl,4)} + ${fx(s.l,2)} = <b>${fx(s.s)} m</b>`;
+ h+=card('Panjang tangga utama',sc('Utama',p.stM));h+=card('Panjang tangga darurat',sc('Darurat',p.stE));
+ $('pcalc').innerHTML=h;
+ if(!best){$('segcalc').innerHTML='';return;}
+ const one=(it,i,fl)=>{const r=it.r,s=it.s,v0=fx(it.v0),v1=fx(it.v1),vm=fx(p.vm),a=fx(p.a);
+  let b=`<span class="lbl">Diketahui</span>s = ${s} m, v₀ = ${v0} m/s, v₁ = ${v1} m/s, v_max = ${vm} m/s, a = ${a} m/s²`;
+  if(r.type==='trap')b+=`<span class="lbl">Rumus</span>s_naik = (v_max² − v₀²) / 2a, s_turun = (v_max² − v₁²) / 2a, s_konstan = s − s_naik − s_turun<br>t = (v_max − v₀)/a + s_konstan/v_max + (v_max − v₁)/a
+   <span class="lbl">Substitusi</span>s_naik = (${vm}² − ${v0}²) / (2 × ${a}) = ${fx(r.dA,3)} m<br>s_turun = (${vm}² − ${v1}²) / (2 × ${a}) = ${fx(r.dD,3)} m<br>s_konstan = ${s} − ${fx(r.dA,3)} − ${fx(r.dD,3)} = ${fx(r.dC,3)} m<br>t = (${vm} − ${v0})/${a} + ${fx(r.dC,3)}/${vm} + (${vm} − ${v1})/${a}`;
+  else b+=`<span class="lbl">Rumus</span>Jarak terlalu pendek untuk mencapai v_max: v_puncak = √((2·a·s + v₀² + v₁²) / 2), t = (v_puncak − v₀)/a + (v_puncak − v₁)/a
+   <span class="lbl">Substitusi</span>v_puncak = √((2 × ${a} × ${s} + ${v0}² + ${v1}²) / 2) = ${fx(r.vp,3)} m/s<br>t = (${fx(r.vp,3)} − ${v0})/${a} + (${fx(r.vp,3)} − ${v1})/${a}`;
+  b+=`<span class="lbl">Jawab</span><b>t = ${fx(r.t,3)} s</b>`;
+  return `<details${i===0&&fl===6?' open':''}><summary>Lantai ${fl} · segmen ${i+1}: lurus ${s} m → ${fx(r.t,2)} s</summary><div class="eq">${b}</div></details>`;};
+ let s=best.i6.map((it,i)=>one(it,i,6)).join('');
+ s+=`<details><summary>${ST[best.A]} · ${fx(best.sA)} m → ${fx(best.sA/p.vs)} s</summary><div class="eq"><span class="lbl">Rumus (GLB)</span>t = s / v_tangga<span class="lbl">Substitusi</span>t = ${fx(best.sA)} / ${fx(p.vs)}<span class="lbl">Jawab</span><b>t = ${fx(best.sA/p.vs,3)} s</b></div></details>`;
+ s+=best.i5.map((it,i)=>one(it,i,5)).join('');
+ const sum=[...best.i6.map(i=>fx(i.r.t)),fx(best.sA/p.vs),...best.i5.map(i=>fx(i.r.t))];
+ s+=`<details open><summary>Total dan perbandingan</summary><div class="eq">t_rumus = ${sum.join(' + ')} = <b>${fx(best.man)} s</b><br>t_program (Δt = ${p.dt} s) = <b>${fx(best.sim.total)} s</b><br>selisih = |${fx(best.sim.total)} − ${fx(best.man)}| / ${fx(best.man)} × 100% = <b>${fx(Math.abs(best.sim.total-best.man)/best.man*100)}%</b></div></details>`;
+ $('segcalc').innerHTML=s;
+}
+
+/* Map clicks */
+for(const fl of [6,5])$('c'+fl).addEventListener('click',e=>{
+ const cv=e.currentTarget,cs=cv.clientWidth/W,x=Math.floor(e.offsetX/cs),y=Math.floor(e.offsetY/cs),F=FL[fl];
+ if(x<0||y<0||x>=W||y>=H)return;const mode=document.querySelector('input[name=mode]:checked').value;
+ if(mode==='start'){if(fl!==6||!walk(F,x,y)||F.g[y][x]==='S')return;start={x,y};
+  const r=F.rooms.find(r=>x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1);roomSel.value=r&&[...roomSel.options].some(o=>o.value===r.name)&&r.cx===x&&r.cy===y?r.name:'';}
+ else{if(!'.=D'.includes(F.g[y][x])||(fl===6&&x===start.x&&y===start.y))return;const k=y*W+x;F.obs.has(k)?F.obs.delete(k):F.obs.add(k);}
+ render();});
+roomSel.onchange=()=>{const r=FL[6].rooms.find(r=>r.name===roomSel.value);if(r){start={x:r.cx,y:r.cy};render();}};
+$('clearObs').onclick=()=>{FL[6].obs.clear();FL[5].obs.clear();render();};
+$('preset').onchange=()=>{const v=$('preset').value;if(!v)return;const[m,h,vm,a]=v.split(',');$('m').value=m;$('h').value=h;if(vm){$('vmM').value=vm;$('aM').value=a;$('meas').checked=true;}render();};
+
+/* Copy CSV */
+const copy=(txt,msg)=>{navigator.clipboard.writeText(txt).then(()=>$('cpMsg').textContent=msg,()=>$('cpMsg').textContent='Browser menolak menyalin. Coba lagi.');};
+$('cpR').onclick=()=>copy('rute,jarak_lt6_m,tikungan,tangga_m,jarak_lt5_m,t_rumus_s,t_program_s,selisih_persen\n'+RS.map(r=>[(r.A===r.B?ST[r.A]:ST[r.A]+' > '+ST[r.B]),r.d6,r.c6+r.c5,fx(r.sA,3),r.d5,fx(r.man,3),fx(r.sim.total,3),fx(Math.abs(r.sim.total-r.man)/r.man*100,3)].join(',')).join('\n'),'Tabel rute disalin. Tempel ke Excel atau Google Sheets.');
+$('cpF').onclick=()=>{if(!best)return;copy('t_s,lantai,x_m,y_m,v_m_per_s,jarak_m\n'+best.sim.fr.map(f=>[fx(f.t,3),f.fl==='S'?'tangga':f.fl,fx(f.x,3),fx(f.y,3),fx(f.v,3),fx(f.dist,3)].join(',')).join('\n'),'Data waktu rute tercepat disalin.');};
+
+/* Remember inputs in this browser */
+const ids=['m','h','kond','F','cad','meas','vmM','aM','vsM','dt','nM','nE','rM','rE','tM','tE','lM','lE','spd'];
+function save(){try{localStorage.setItem('misiEvakuasi2',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).type==='checkbox'?$(i).checked:$(i).value]))));}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem('misiEvakuasi2')||'null');if(s)for(const i of ids)if(i in s){if($(i).type==='checkbox')$(i).checked=s[i];else $(i).value=s[i];}}catch(e){}
+
+document.querySelectorAll('.card input,.card select').forEach(el=>{if(el.id!=='spd'&&el.id!=='preset')el.addEventListener('change',render);});
+const ro=new ResizeObserver(()=>{if(!anim){draw(6,best,null);draw(5,best,null);}});ro.observe($('c6'));
+render();
+}
+</script>
+</body>
+</html>

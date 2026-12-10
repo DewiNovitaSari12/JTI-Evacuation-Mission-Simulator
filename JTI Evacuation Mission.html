@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JTI Evacuation Mission</title>
+<meta name="claude:search" content="A mission-style emergency evacuation simulator drawn on grid maps of four floors of a campus building, where 1 grid cell equals 1 metre. The user chooses the start and target floor, sets a walker's mass, height, health and stair sizes, picks a start room, blocks stairs or places obstacles, and an A* search picks the fastest stairs. It shows hand calculations with straight-line motion and Newton's second law beside a time-step simulation, with the percentage difference, like a physics lab tool crossed with a top-down game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a clear, calm mission tool for a physics project, game-like but readable.
+   IDEA: the green emergency-exit sign and a building evacuation plan.
+   PICTURE: the floor 6 and floor 5 grid maps, with the walker moving along the chosen route.
+   COLOUR and TYPE: exit-sign green, white, alarm red for blocked things; Barlow Condensed titles, Inter body.
+   LAYOUT: green band with title and levels, maps, then mission panel beside the settings, then hand calculations. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f8f6,#0e1512);--card:light-dark(#ffffff,#16201b);--ink:light-dark(#14201a,#e6efe9);--mut:light-dark(#5b6b62,#9db0a5);--line:light-dark(#d8e1db,#2a3830);--green:#0a7a45;--green2:light-dark(#0a7a45,#2fc27a);--red:#e0402a;--wall:light-dark(#22302a,#05090a);--room:light-dark(#ffffff,#1c2924);--cor:light-dark(#e7eee9,#26352e);--path:light-dark(#1f6fd6,#62aef5);--me:#e0402a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+.band{padding:clamp(20px,3vw,40px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 16px;cursor:pointer;font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--green2);outline-offset:2px}
+.small{font-size:13px;color:var(--mut)}
+.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--green);color:#fff}
+.top h1{font-size:clamp(34px,5vw,52px)}
+.top p{margin:6px 0 0;max-width:70ch;color:#dff5e8}
+.levels{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.lv{border:1px solid #ffffff55;border-radius:999px;padding:6px 14px;font-size:14px;color:#dff5e8}
+.lv.on{background:#fff;color:var(--green);font-weight:700;border-color:#fff}
+.sign{display:inline-flex;align-items:center;gap:10px}
+.sign svg{width:46px;height:46px;flex:none}
+</style>
+<header class="top band"><div class="wrap">
+  <div class="sign">
+    <svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="8" fill="#fff"/><circle cx="20" cy="10" r="4" fill="#0a7a45"/><path d="M19 15l-6 6 3 2 4-4 1 9-6 10 3 2 6-9 4 9 3-1-4-12 1-6 3 4h6v-3h-5l-5-7z" fill="#0a7a45"/><path d="M34 22v18h8V8h-8v8" stroke="#0a7a45" stroke-width="2.5" fill="none"/></svg>
+    <h1>JTI Evacuation Mission</h1>
+  </div>
+  <p>Choose a start floor and a target floor (floors 8 to 5), then get the participant to the down stairs on the target floor as fast as possible. A* compares the stairs by travel time, not only distance. Scale: 1 cell = 1 m.</p>
+  <div class="levels" id="lvl"></div>
+</div></header>
+
+<style>
+.maps{display:grid;gap:14px}
+.mapcard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.maphead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:8px}
+.maphead h2{font-size:26px}
+canvas.map{display:block;width:100%;touch-action:manipulation;cursor:crosshair;border-radius:6px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{display:flex;align-items:center;gap:6px;padding:0 14px;min-height:44px;cursor:pointer;font-size:15px}
+.seg input{accent-color:var(--green)}
+.sel{min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<section class="band" style="padding-bottom:0"><div class="wrap maps">
+  <div class="tools">
+    <span class="seg" role="radiogroup" aria-label="Map click mode">
+      <label><input type="radio" name="mode" value="start" checked> Click = start point</label>
+      <label><input type="radio" name="mode" value="obs"> Click = obstacle</label>
+    </span>
+    <label class="small" for="from">From floor</label>
+    <select id="from" class="sel"><option>8</option><option>7</option><option selected>6</option></select>
+    <label class="small" for="to">To floor</label>
+    <select id="to" class="sel"><option>7</option><option>6</option><option selected>5</option></select>
+    <label class="small" for="room">Start room</label>
+    <select id="room" style="min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px"></select>
+    <button id="clearObs" type="button">Clear obstacles</button>
+  </div>
+  <div class="maps" id="maps"></div>
+  <div class="legend">
+    <span><i style="background:var(--green)"></i>Stairs</span>
+    <span><i style="background:var(--path)"></i>Fastest route</span>
+    <span><i style="background:var(--me)"></i>Participant / obstacle / closed stairs</span>
+    <span><i style="background:var(--wall)"></i>Wall</span>
+    <span><i style="background:#8a948f"></i>Lift (not used in an evacuation)</span>
+  </div>
+  <p class="small" style="margin:6px 0 0">The curved building is drawn straight. Floor 8: the right emergency stairs are assumed to be reached through the auditorium (check on site). Room size (6 m × 6 m), the 2 m corridor and the 74 m building length are estimates: replace them with tape measurements in <code>LAYOUT</code> in the code.</p>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.card h2{font-size:28px;margin-bottom:10px}
+.hud{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+.hud div{border:1px solid var(--line);border-radius:10px;padding:10px}
+.hud b{display:block;font:700 clamp(26px,4vw,34px)/1 "Barlow Condensed",sans-serif;white-space:nowrap}
+.hud span{font-size:13px;color:var(--mut)}
+.stage{font-weight:600;min-height:1.6em}
+.bar{height:8px;background:var(--cor);border-radius:99px;overflow:hidden;margin:6px 0 12px}
+.bar i{display:block;height:100%;width:0;background:var(--green2)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.go{background:var(--green);color:#fff;border-color:var(--green)}
+.done{background:light-dark(#e6f6ec,#173326);border:1px solid var(--green2);border-radius:10px;padding:12px;margin-top:12px;display:none}
+table{border-collapse:collapse;width:100%;font-size:14px;margin-top:12px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-size:13px;color:var(--mut);font-weight:600}
+tr.best td{background:light-dark(#e6f6ec,#173326);font-weight:600}
+.f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.f label{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:4px}
+.f input,.f select{min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:0 10px}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px}
+.chk input{width:20px;height:20px;accent-color:var(--green)}
+fieldset{border:1px solid var(--line);border-radius:10px;margin:14px 0 0;padding:10px 12px}
+legend{font-weight:600;padding:0 6px}
+.blk{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.blk .chk{font-size:14px}
+</style>
+<section class="band"><div class="wrap two">
+  <div class="card">
+    <h2>Mission</h2>
+    <div class="stage" id="stage">Ready. Press Start mission.</div>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="hud">
+      <div><b id="hT">0.0 s</b><span>time</span></div>
+      <div><b id="hV">0.00 m/s</b><span>speed</span></div>
+      <div><b id="hS">0.0 m</b><span>distance</span></div>
+    </div>
+    <div class="btns">
+      <button class="go" id="play" type="button">Start mission</button>
+      <button id="reset" type="button">Reset</button>
+      <label class="small" style="display:flex;align-items:center;gap:6px">Playback
+        <select id="spd" style="min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)"><option value="1">1×</option><option value="2">2×</option><option value="5" selected>5×</option><option value="10">10×</option></select></label>
+    </div>
+    <div class="done" id="done"></div>
+    <h3 style="font-size:22px;margin-top:18px">Route comparison</h3>
+    <div class="scroll"><table id="tbl"></table></div>
+    <p class="small">Difference = |t program − t manual| / t manual × 100%. The program steps through time with Δt; the manual formula solves each straight segment directly.</p>
+    <div class="btns"><button id="cpR" type="button">Copy route table (CSV)</button><button id="cpF" type="button">Copy time data (CSV)</button></div>
+    <p class="small" id="cpMsg" role="status"></p>
+  </div>
+
+  <div class="card">
+    <h2>Participant & settings</h2>
+    <div class="f">
+      <label>Participant (measured)<select id="preset"><option value="">Choose…</option><option value="70.3,170,1.548,0.841">Atha · 70.3 kg, 170 cm</option><option value="65,172,1.176,0.754">Nabil · 65 kg, 172 cm</option><option value="55,159,1.412,1.284">Cantika · 55 kg, 159 cm</option></select></label>
+      <label>Condition<select id="kond"><option value="1">Healthy (100%)</option><option value="0.8">Tired (80%)</option><option value="0.5">Minor injury (50%)</option></select></label>
+      <label>Mass m (kg)<input id="m" type="number" step="0.5" value="60"></label>
+      <label>Height h (cm)<input id="h" type="number" step="1" value="165"></label>
+      <label>Step force F (N)<input id="F" type="number" step="1" value="60"></label>
+      <label>Steps per second f<input id="cad" type="number" step="0.1" value="2"></label>
+    </div>
+    <p class="small" style="margin:6px 0 0">Sample values. For real trials, enter the measured video data below.</p>
+    <label class="chk"><input id="meas" type="checkbox"> Use measured data (10 m video and one stair flight)</label>
+    <div class="f" id="measBox">
+      <label>measured v_max (m/s)<input id="vmM" type="number" step="0.01" value="1.35"></label>
+      <label>measured a (m/s²)<input id="aM" type="number" step="0.01" value="1.00"></label>
+      <label>measured v_stairs (m/s)<input id="vsM" type="number" step="0.01" value="0.70"></label>
+    </div>
+    <div class="f" style="margin-top:10px"><label>program Δt (s)<input id="dt" type="number" step="0.01" value="0.05"></label></div>
+    <fieldset><legend>Stair sizes per floor (assumed equal on every floor)</legend>
+      <div class="f">
+        <label>Main: number of steps n<input id="nM" type="number" value="24"></label>
+        <label>Emergency: number of steps n<input id="nE" type="number" value="24"></label>
+        <label>Main: riser height (m)<input id="rM" type="number" step="0.001" value="0.175"></label>
+        <label>Emergency: riser height (m)<input id="rE" type="number" step="0.001" value="0.165"></label>
+        <label>Main: tread depth (m)<input id="tM" type="number" step="0.001" value="0.348"></label>
+        <label>Emergency: tread depth (m)<input id="tE" type="number" step="0.001" value="0.29"></label>
+        <label>Main: landing distance (m)<input id="lM" type="number" step="0.01" value="1.65"></label>
+        <label>Emergency: landing distance (m)<input id="lE" type="number" step="0.01" value="1.35"></label>
+      </div>
+      <p class="small" style="margin:6px 0 0">Steps, riser and tread: measured by the group (12 × 2 steps per floor). Landing distance is still estimated from the stair width.</p>
+    </fieldset>
+    <fieldset><legend>Closed stairs</legend><div id="blk"></div></fieldset>
+  </div>
+</div></section>
+
+<style>
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:10px}
+.calc .card{padding:14px}
+.calc h3{font-size:20px;margin-bottom:6px}
+.eq{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+details{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;background:var(--card)}
+summary{cursor:pointer;font-weight:600;min-height:28px}
+.lbl{color:var(--mut);font-family:Inter,sans-serif;font-size:13px;font-weight:600;display:block;margin-top:6px}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 style="font-size:clamp(30px,4vw,40px)">Manual calculation of the fastest route</h2>
+  <p class="small" style="margin:4px 0 0">Given → Formula → Substitution → Answer. Use it as an example for the Manual Calculations section of the report (redo it by hand with your own data).</p>
+  <div class="calc" id="pcalc"></div>
+  <div id="segcalc"></div>
+</div></section>
+
+<script>
+{
+const W=74,H=18;
+const ST={L:'Left emergency stairs',M:'Main stairs',R:'Right emergency stairs'},SS={L:'Emergency left',M:'Main',R:'Emergency right'};
+const $=id=>document.getElementById(id);
+const fx=(x,d=2)=>Number(x).toFixed(d);
+
+/* LAYOUT: x positions of room walls (metres). Change these after measuring. */
+const LEFT=[3,10,17,24,31],RIGHT=[42,49,56,63,70];
+const NAMES={
+ 8:{top:['IVSS','BA','SE','MMT','RT 8'],bot:['IS','DT','Studio 08.06','NCS','RT 9'],cl:'Room',cr:'Canteen',aud:true},
+ 7:{top:['LPR 1','LPR 3','LPR 5','LKJ 1','LKJ 2','LKJ 3','LERP 1','LPY 4'],bot:['LPR 2','LPR 4','LPR 6','LPR 7','LPR 8','LIG 1','LIG 2','LAI 1'],cl:'R. Server',cr:'R. Teknisi'},
+ 6:{top:['R. Dosen 1','R. Dosen 3','R. Jurusan TI','R. Program Studi','R. Baca','LSI 1','LSI 2','LSI 3'],bot:['R. Dosen 2','R. Dosen 4','R. Dosen 5','R. Dosen 6','R. Arsip','LPY 2','LPY 3','R. Workshop'],cl:'R. Rapat',cr:'Mushola JTI'},
+ 5:{top:['RT 1','RT 3','RT 5','RT 7','Room 5A','Room 5B','Room 5C','Room 5D'],bot:['RT 2','RT 4','RT 6','LPY 1','Room 5E','Room 5F','Room 5G','Room 5H'],cl:'R. Server',cr:'Room'}
+};
+function makeFloor(n){
+ const g=[...Array(H)].map(()=>Array(W).fill('#')),sid=[...Array(H)].map(()=>Array(W).fill('')),rooms=[];
+ const room=(x0,x1,y0,y1,name,door)=>{for(let y=y0+1;y<y1;y++)for(let x=x0+1;x<x1;x++)g[y][x]='.';
+  const cx=Math.floor((x0+x1)/2),cy=Math.floor((y0+y1)/2);rooms.push({name,x0,x1,y0,y1,cx,cy,ly:cy});
+  if(door)g[y0===0?y1:y0][cx]='D';};
+ for(let y=8;y<=9;y++)for(let x=1;x<=72;x++)g[y][x]='=';
+ for(let i=0;i<4;i++){room(LEFT[i],LEFT[i+1],0,7,n.top[i],1);room(LEFT[i],LEFT[i+1],10,17,n.bot[i],1);
+  if(!n.aud||i===0){room(RIGHT[i],RIGHT[i+1],0,7,n.top[4+i],1);room(RIGHT[i],RIGHT[i+1],10,17,n.bot[4+i],1);}}
+ if(n.aud){for(let y=0;y<H;y++)for(let x=49;x<=70;x++)g[y][x]=(x===49||x===70||y===0||y===H-1)?'#':'.';
+  for(const y of [8,9]){g[y][49]='D';g[y][70]='D';}
+  rooms.push({name:'Auditorium',x0:49,x1:70,y0:0,y1:17,cx:59,cy:4,ly:4});}
+ room(31,34,0,7,'Toilet',1);room(39,42,0,7,'Toilet',1);
+ room(34,39,0,7,'Main stairs',0);for(let x=35;x<=38;x++){g[7][x]='D';for(let y=1;y<=3;y++){g[y][x]='S';sid[y][x]='M';}}
+ rooms[rooms.length-1].ly=5;
+ room(31,34,10,17,n.cl,1);room(39,42,10,17,n.cr,1);
+ for(let y=11;y<=14;y++)for(let x=35;x<=38;x++)g[y][x]='X';
+ for(let y=8;y<=9;y++)for(const x of [1,2,71,72]){g[y][x]='S';sid[y][x]=x<3?'L':'R';}
+ return {g,sid,rooms,obs:new Set()};
+}
+const FLOORS=[8,7,6,5];
+const FL=Object.fromEntries(FLOORS.map(f=>[f,makeFloor(NAMES[f])]));
+const BLK=Object.fromEntries(FLOORS.map(f=>[f,{L:false,M:false,R:false}]));
+let SF=6,TF=5,start={x:20,y:4};
+
+const walk=(F,x,y)=>x>=0&&y>=0&&x<W&&y<H&&'.=DS'.includes(F.g[y][x])&&!F.obs.has(y*W+x);
+function Heap(){const a=[];return{size:()=>a.length,push(v){a.push(v);let i=a.length-1;while(i){const p=(i-1)>>1;if(a[p][0]<=a[i][0])break;[a[p],a[i]]=[a[i],a[p]];i=p;}},
+ pop(){const t=a[0],l=a.pop();if(a.length){a[0]=l;let i=0;for(;;){let s=i;const L=2*i+1,R=L+1;if(L<a.length&&a[L][0]<a[s][0])s=L;if(R<a.length&&a[R][0]<a[s][0])s=R;if(s===i)break;[a[s],a[i]]=[a[i],a[s]];i=s;}}return t;}};}
+const D=[[1,0],[0,1],[-1,0],[0,-1]];
+/* A*: state = cell + walking direction, cost = time (1 m at v_max, plus time lost at each corner) */
+function astar(F,sx,sy,gid,P){
+ if(F.sid[sy][sx]===gid)return[[sx,sy]];
+ const goals=[];for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.sid[y][x]===gid&&!F.obs.has(y*W+x))goals.push([x,y]);
+ if(!goals.length)return null;
+ const hf=(x,y)=>{let m=1e9;for(const[a,b]of goals)m=Math.min(m,Math.abs(a-x)+Math.abs(b-y));return m/P.vm;};
+ const gs=new Map(),prev=new Map(),done=new Set(),hp=Heap(),k0=(sy*W+sx)*5+4;
+ gs.set(k0,0);hp.push([hf(sx,sy),k0]);
+ while(hp.size()){
+  const[,k]=hp.pop();if(done.has(k))continue;done.add(k);
+  const d=k%5,c=(k-d)/5,x=c%W,y=(c-x)/W;
+  if(F.sid[y][x]===gid){const p=[];let q=k;while(q!==undefined){const cc=Math.floor(q/5);p.push([cc%W,Math.floor(cc/W)]);q=prev.get(q);}return p.reverse();}
+  for(let nd=0;nd<4;nd++){
+   if(d!==4&&nd===(d+2)%4)continue;
+   const nx=x+D[nd][0],ny=y+D[nd][1];
+   if(!walk(F,nx,ny))continue;
+   if(F.sid[ny][nx]&&F.sid[ny][nx]!==gid)continue;
+   const nk=(ny*W+nx)*5+nd,ng=gs.get(k)+1/P.vm+(d!==4&&nd!==d?P.pen:0);
+   if(ng<(gs.has(nk)?gs.get(nk):1e18)){gs.set(nk,ng);prev.set(nk,k);hp.push([ng+hf(nx,ny),nk]);}
+  }
+ }
+ return null;
+}
+function segs(p){const s=[];for(let i=1;i<p.length;i++){const dx=p[i][0]-p[i-1][0],dy=p[i][1]-p[i-1][1],l=s[s.length-1];
+ if(l&&l.dx===dx&&l.dy===dy)l.len++;else s.push({x0:p[i-1][0],y0:p[i-1][1],dx,dy,len:1});}return s;}
+
+/* Time of one straight segment: speed up (UALM), constant (ULM), slow down (UALM) */
+function T(s,v0,v1,vm,a){
+ const dA=(vm*vm-v0*v0)/(2*a),dD=(vm*vm-v1*v1)/(2*a);
+ if(dA+dD<=s)return{type:'trap',t:(vm-v0)/a+(s-dA-dD)/vm+(vm-v1)/a,dA,dD,dC:s-dA-dD,vp:vm};
+ const vp=Math.sqrt((2*a*s+v0*v0+v1*v1)/2);
+ if(vp>=Math.max(v0,v1))return{type:'tri',t:(vp-v0)/a+(vp-v1)/a,vp};
+ const ve=Math.sqrt(Math.max(0,v0*v0+(v1>v0?2:-2)*a*s));return{type:'one',t:Math.abs(ve-v0)/a,vp:ve};
+}
+function walkLeg(fl,path,vs,P){const sg=segs(path);return{type:'walk',fl,path,sg,d:path.length-1,c:Math.max(0,sg.length-1),
+ items:sg.map((g,i)=>{const v0=i?P.vc:vs,v1=i===sg.length-1?P.vc:P.vc;return{g,s:g.len,v0,v1,r:T(g.len,v0,v1,P.vm,P.a)};})};}
+const stairLeg=(fl,id,P,cell)=>({type:'stair',fl,id,s:(id==='M'?P.stM:P.stE).s,cell});
+
+function params(){
+ const n=id=>parseFloat($(id).value)||0;
+ const m=Math.max(1,n('m')),h=n('h'),k=parseFloat($('kond').value),useM=$('meas').checked;
+ const stride=0.415*h/100,vw=stride*n('cad');
+ const vm=Math.max(0.1,(useM?n('vmM'):vw)*k),a=Math.max(0.05,useM?n('aM'):n('F')/m);
+ const vs=Math.max(0.05,useM?n('vsM')*k:0.55*vm),vc=0.5*vm;
+ const dd=(vm*vm-vc*vc)/(2*a),pen=2*(vm-vc)/a-2*dd/vm;
+ const stair=t=>{const N=n('n'+t),r=n('r'+t),tr=n('t'+t),l=n('l'+t),sl=Math.sqrt(tr*tr+r*r);return{N,r,tr,l,sl,s:N*sl+l};};
+ return{m,h,k,useM,stride,vw,vm,a,F:m*a,Fin:n('F'),vs,vc,pen,dt:Math.max(0.005,n('dt')),cad:n('cad'),stM:stair('M'),stE:stair('E')};
+}
+const open=(f,s)=>!BLK[f][s];
+
+/* All routes from start floor SF down to the stairs of target floor TF */
+function routes(P){
+ const out=[];
+ const fin=legs=>{const r={legs};r.man=0;r.flat=0;r.corn=0;r.stairs=0;
+  for(const l of legs){if(l.type==='walk'){r.man+=l.items.reduce((t,i)=>t+i.r.t,0);r.flat+=l.d;r.corn+=l.c;}else{r.man+=l.s/P.vs;r.stairs+=l.s;}}
+  const ids=legs.filter(l=>l.type==='stair').map(l=>l.id),lw=legs[legs.length-1];
+  if(lw.type==='walk'){const e=lw.path[lw.path.length-1];ids.push(FL[lw.fl].sid[e[1]][e[0]]);}
+  r.name=ids.filter((v,i,a)=>!i||a[i-1]!==v).map(v=>SS[v]).join(' → ');
+  r.sim=simulate(r,P);out.push(r);};
+ const go=(f,cur,cell,legs)=>{ /* just went down stair cur from floor f; now on floor g */
+  const L=[...legs,stairLeg(f,cur,P,cell)],g=f-1;
+  if(g===TF){if(open(g,cur))return fin(L);}
+  else if(open(g,cur))return go(g,cur,cell,L);
+  if(!walk(FL[g],cell[0],cell[1]))return;
+  for(const B of ['L','M','R']){if(B===cur||!open(g,B))continue;
+   const p=astar(FL[g],cell[0],cell[1],B,P);if(!p)continue;
+   const W2=[...L,walkLeg(g,p,P.vc,P)],e=p[p.length-1];
+   if(g===TF)fin(W2);else go(g,B,e,W2);}
+ };
+ for(const A of ['L','M','R']){if(!open(SF,A))continue;
+  const p=astar(FL[SF],start.x,start.y,A,P);if(!p)continue;
+  go(SF,A,p[p.length-1],[walkLeg(SF,p,0,P)]);}
+ return out.sort((a,b)=>a.man-b.man);
+}
+/* Program result: move the walker in small steps of Δt */
+function simulate(r,P){
+ const fr=[],dt=P.dt;let t=0,v=0,dist=0;
+ fr.push({t,fl:SF,x:start.x,y:start.y,v,dist,st:'Floor '+SF+' · start'});
+ for(const l of r.legs){
+  if(l.type==='walk'){const e=l.path[l.path.length-1],label='Floor '+l.fl+' · walking to the '+ST[FL[l.fl].sid[e[1]][e[0]]].toLowerCase();
+   l.sg.forEach(g=>{const v1=P.vc;let x=0,n=0;
+    while(x<g.len-1e-9&&n++<1e6){const rem=g.len-x;
+     if(v>v1&&(v*v-v1*v1)/(2*P.a)>=rem)v=Math.max(v1,v-P.a*dt);else if(v<P.vm)v=Math.min(P.vm,v+P.a*dt);
+     const step=Math.min(v*dt,rem);x+=step;dist+=step;t+=dt;fr.push({t,fl:l.fl,x:g.x0+g.dx*x,y:g.y0+g.dy*x,v,dist,st:label});}});}
+  else{v=P.vs;let s=0;
+   while(s<l.s-1e-9){const step=Math.min(v*dt,l.s-s);s+=step;dist+=step;t+=dt;fr.push({t,fl:'S',from:l.fl,x:l.cell[0],y:l.cell[1],v,dist,sp:s/l.s,st:`Going down the ${ST[l.id].toLowerCase()} · floor ${l.fl} → ${l.fl-1}`});}
+   v=P.vc;}
+ }
+ const last=r.legs[r.legs.length-1],c=last.type==='walk'?last.path[last.path.length-1]:last.cell;
+ fr.push({t,fl:TF,x:c[0],y:c[1],v:0,dist,st:'Reached the down stairs on floor '+TF});
+ return{fr,total:t,dist};
+}
+
+/* Drawing */
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color;};
+function draw(fl,R,me){
+ const cv=$('c'+fl);if(!cv)return;const F=FL[fl],cw=cv.clientWidth,cs=cw/W,dpr=window.devicePixelRatio||1;
+ cv.style.height=(cs*H)+'px';cv.width=cw*dpr;cv.height=cs*H*dpr;const c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);
+ const col={'#':css('--wall'),'.':css('--room'),'=':css('--cor'),'D':css('--cor'),'S':css('--green'),'X':'#8a948f'};
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){c.fillStyle=col[F.g[y][x]];c.fillRect(x*cs,y*cs,cs+.5,cs+.5);}
+ c.strokeStyle='#ffffff88';c.lineWidth=1;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.g[y][x]==='S'){c.beginPath();c.moveTo(x*cs,y*cs+cs/2);c.lineTo(x*cs+cs,y*cs+cs/2);c.stroke();}
+ c.strokeStyle='#ffffffcc';c.lineWidth=1.2;for(const x0 of [35,37]){c.strokeRect(x0*cs+1,11*cs+1,2*cs-2,4*cs-2);c.beginPath();c.moveTo(x0*cs+1,11*cs+1);c.lineTo(x0*cs+2*cs-1,15*cs-1);c.moveTo(x0*cs+2*cs-1,11*cs+1);c.lineTo(x0*cs+1,15*cs-1);c.stroke();}
+ for(const k of F.obs){const x=k%W,y=(k-x)/W;c.fillStyle=css('--me');c.fillRect(x*cs+1,y*cs+1,cs-2,cs-2);}
+ for(const s of ['L','M','R'])if(!open(fl,s)){c.fillStyle='#e0402acc';for(let y=0;y<H;y++)for(let x=0;x<W;x++)if(F.sid[y][x]===s)c.fillRect(x*cs,y*cs,cs+.5,cs+.5);}
+ c.textAlign='center';c.textBaseline='middle';
+ for(const r of F.rooms){if(!r.name)continue;const w=(r.x1-r.x0-1)*cs-4;let fs=Math.min(12,cs*1.3);c.font=`600 ${fs}px Inter,sans-serif`;
+  while(fs>6&&c.measureText(r.name).width>w){fs-=.5;c.font=`600 ${fs}px Inter,sans-serif`;}
+  if(fs>6){c.fillStyle=r.name==='Main stairs'?css('--green2'):css('--ink');c.fillText(r.name,(r.x0+r.x1)/2*cs+cs/2,r.ly*cs+cs/2);}}
+ if(R)for(const l of R.legs)if(l.type==='walk'&&l.fl===fl&&l.path.length>1){c.strokeStyle=css('--path');c.lineWidth=Math.max(2,cs*.35);c.lineJoin='round';c.beginPath();
+  l.path.forEach(([x,y],i)=>i?c.lineTo(x*cs+cs/2,y*cs+cs/2):c.moveTo(x*cs+cs/2,y*cs+cs/2));c.stroke();}
+ if(fl===SF){c.strokeStyle=css('--me');c.lineWidth=2;c.beginPath();c.arc(start.x*cs+cs/2,start.y*cs+cs/2,cs*.8,0,7);c.stroke();}
+ if(me&&(me.fl===fl||(me.fl==='S'&&fl===(me.sp<.5?me.from:me.from-1)))){c.fillStyle=css('--me');c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.arc(me.x*cs+cs/2,me.y*cs+cs/2,Math.max(4,cs*.7),0,7);c.fill();c.stroke();}
+}
+const mFloors=()=>FLOORS.filter(f=>f<=SF&&f>=TF);
+const drawAll=(R,me)=>mFloors().forEach(f=>draw(f,R,me));
+
+/* Mission setup: maps, rooms, blocked stairs */
+const roomSel=$('room');
+function setup(keepStart){
+ SF=+$('from').value;TF=+$('to').value;
+ if(TF>=SF){TF=SF-1;$('to').value=TF;}
+ [...$('to').options].forEach(o=>o.disabled=+o.value>=SF);
+ $('lvl').innerHTML=`<span class="lv on">Mission · Floor ${SF} → ${TF}</span>`+[...Array(SF-TF)].map((_,i)=>`<span class="lv">Floor ${SF-i} → ${SF-i-1}</span>`).join('')+'<span class="lv">Floor 4 → 1 (not measured yet)</span>';
+ $('maps').innerHTML=mFloors().map(f=>`<div class="mapcard"><div class="maphead"><h2>Floor ${f}${f===SF?' · start':f===TF?' · target: the next down stairs':''}</h2><span class="small">${f===SF?'Click a room or the corridor to move the start point':f===TF?'If a stair is closed on this floor, the participant switches stairs':'Floor passed on the way'}</span></div><canvas class="map" id="c${f}" data-f="${f}" aria-label="Grid map of floor ${f}"></canvas></div>`).join('');
+ $('blk').innerHTML=mFloors().map(f=>`<div class="small">Floor ${f} → ${f-1}</div><div class="blk">${['L','M','R'].map(s=>`<label class="chk"><input type="checkbox" data-f="${f}" data-s="${s}"${BLK[f][s]?' checked':''}> ${{L:'Left',M:'Main',R:'Right'}[s]}</label>`).join('')}</div>`).join('');
+ const rs=FL[SF].rooms.filter(r=>r.name&&!/stairs|Toilet/.test(r.name));
+ roomSel.innerHTML=rs.map(r=>`<option>${r.name}</option>`).join('')+'<option value="">(point chosen on the map)</option>';
+ if(!keepStart){const r=rs.find(r=>r.name==='R. Jurusan TI')||rs[2]||rs[0];roomSel.value=r.name;start={x:r.cx,y:r.cy};}
+ mFloors().forEach(f=>{const cv=$('c'+f);cv.addEventListener('click',onMap);ro.observe(cv);});
+ render();
+}
+$('blk').addEventListener('change',e=>{const t=e.target;if(t.dataset.f){BLK[t.dataset.f][t.dataset.s]=t.checked;render();}});
+$('from').onchange=()=>setup(false);$('to').onchange=()=>setup(true);
+
+/* State and UI */
+let P,RS=[],best=null,anim=null,frame=null;
+function render(){
+ P=params();$('measBox').style.opacity=P.useM?1:.55;
+ RS=routes(P);best=RS[0]||null;stop();frame=null;drawAll(best,null);
+ $('tbl').innerHTML='<tr><th>Route (stairs)</th><th>Flat walk (m)</th><th>Corners</th><th>Stairs (m)</th><th>t manual</th><th>t program</th><th>Difference</th></tr>'+
+  (RS.length?RS.map((r,i)=>`<tr class="${i?'':'best'}"><td>${i?'':'★ '}${r.name}</td><td>${r.flat}</td><td>${r.corn}</td><td>${fx(r.stairs)}</td><td>${fx(r.man)} s</td><td>${fx(r.sim.total)} s</td><td>${fx(Math.abs(r.sim.total-r.man)/r.man*100)}%</td></tr>`).join(''):
+  '<tr><td colspan="7">No route: all stairs are closed or blocked by obstacles.</td></tr>');
+ $('stage').textContent=best?`Fastest route: ${best.name} (${fx(best.man,1)} s). Press Start mission.`:'No way out. Open a stair or clear obstacles.';
+ $('done').style.display='none';hud(null);calc();save();
+}
+function hud(f){$('hT').textContent=fx(f?f.t:0,1)+' s';$('hV').textContent=fx(f?f.v:0)+' m/s';$('hS').textContent=fx(f?f.dist:0,1)+' m';
+ $('prog').style.width=(best&&f?f.t/best.sim.total*100:0)+'%';if(f)$('stage').textContent=f.st;}
+function stop(){if(anim)cancelAnimationFrame(anim);anim=null;$('play').textContent='Start mission';}
+$('play').onclick=()=>{
+ if(!best)return;if(anim){stop();return;}
+ const fr=best.sim.fr;let i=frame&&frame<fr.length-1?frame:0,t0=performance.now()-fr[i].t*1000/+$('spd').value;
+ $('play').textContent='Pause';$('done').style.display='none';
+ const tick=now=>{const st=(now-t0)/1000*+$('spd').value;while(i<fr.length-1&&fr[i+1].t<=st)i++;frame=i;
+  const f=fr[i];drawAll(best,f);hud(f);
+  if(i>=fr.length-1){stop();frame=null;const d=$('done');d.style.display='block';
+   d.innerHTML=`<b>Mission complete.</b> Floor ${SF} → ${TF}: program time ${fx(best.sim.total)} s, manual time ${fx(best.man)} s, difference ${fx(Math.abs(best.sim.total-best.man)/best.man*100)}%. Total distance ${fx(best.sim.dist,1)} m via ${best.name.toLowerCase()}.`;return;}
+  anim=requestAnimationFrame(tick);};
+ anim=requestAnimationFrame(tick);
+};
+$('reset').onclick=()=>render();
+
+function calc(){
+ const p=P;
+ const card=(t,b)=>`<div class="card"><h3>${t}</h3><div class="eq">${b}</div></div>`;
+ let h=card('Walking speed',p.useM?`measured v_max = ${fx($('vmM').value,3)} m/s<br>v_max = v_measured × condition = ${fx($('vmM').value,3)} × ${p.k} = <b>${fx(p.vm,3)} m/s</b>`:
+  `step length L = 0.415 × h = 0.415 × ${fx(p.h/100)} m = ${fx(p.stride)} m<br>v = L × f = ${fx(p.stride)} × ${fx(p.cad,1)} = ${fx(p.vw)} m/s<br>v_max = v × condition = ${fx(p.vw)} × ${p.k} = <b>${fx(p.vm)} m/s</b>`);
+ h+=card('Acceleration (Newton\'s second law)',p.useM?`measured a = <b>${fx(p.a,3)} m/s²</b><br>F = m × a = ${fx(p.m,1)} × ${fx(p.a,3)} = <b>${fx(p.F,1)} N</b>`:
+  `a = F / m = ${fx(p.Fin,1)} N / ${fx(p.m,1)} kg = <b>${fx(p.a)} m/s²</b>`);
+ h+=card('Corners and stairs',`v_corner = 0.5 × v_max = 0.5 × ${fx(p.vm,3)} = <b>${fx(p.vc,3)} m/s</b><br>v_stairs = ${p.useM?'v_measured × condition':'0.55 × v_max'} = <b>${fx(p.vs,3)} m/s</b>`);
+ const sc=s=>`s = n × √(tread² + riser²) + landing<br>= ${s.N} × √(${fx(s.tr,3)}² + ${fx(s.r,3)}²) + ${fx(s.l,2)}<br>= ${s.N} × ${fx(s.sl,4)} + ${fx(s.l,2)} = <b>${fx(s.s)} m</b>`;
+ h+=card('Main stairs length (per floor)',sc(p.stM));h+=card('Emergency stairs length (per floor)',sc(p.stE));
+ $('pcalc').innerHTML=h;
+ if(!best){$('segcalc').innerHTML='';return;}
+ const one=(it,i,fl,first)=>{const r=it.r,s=it.s,v0=fx(it.v0),v1=fx(it.v1),vm=fx(p.vm),a=fx(p.a);
+  let b=`<span class="lbl">Given</span>s = ${s} m, v₀ = ${v0} m/s, v₁ = ${v1} m/s, v_max = ${vm} m/s, a = ${a} m/s²`;
+  if(r.type==='trap')b+=`<span class="lbl">Formula</span>s_up = (v_max² − v₀²) / 2a, s_down = (v_max² − v₁²) / 2a, s_const = s − s_up − s_down<br>t = (v_max − v₀)/a + s_const/v_max + (v_max − v₁)/a
+   <span class="lbl">Substitution</span>s_up = (${vm}² − ${v0}²) / (2 × ${a}) = ${fx(r.dA,3)} m<br>s_down = (${vm}² − ${v1}²) / (2 × ${a}) = ${fx(r.dD,3)} m<br>s_const = ${s} − ${fx(r.dA,3)} − ${fx(r.dD,3)} = ${fx(r.dC,3)} m<br>t = (${vm} − ${v0})/${a} + ${fx(r.dC,3)}/${vm} + (${vm} − ${v1})/${a}`;
+  else b+=`<span class="lbl">Formula</span>Too short to reach v_max: v_peak = √((2·a·s + v₀² + v₁²) / 2), t = (v_peak − v₀)/a + (v_peak − v₁)/a
+   <span class="lbl">Substitution</span>v_peak = √((2 × ${a} × ${s} + ${v0}² + ${v1}²) / 2) = ${fx(r.vp,3)} m/s<br>t = (${fx(r.vp,3)} − ${v0})/${a} + (${fx(r.vp,3)} − ${v1})/${a}`;
+  b+=`<span class="lbl">Answer</span><b>t = ${fx(r.t,3)} s</b>`;
+  return `<details${first?' open':''}><summary>Floor ${fl} · segment ${i+1}: straight ${s} m → ${fx(r.t,2)} s</summary><div class="eq">${b}</div></details>`;};
+ let s='',sum=[];
+ best.legs.forEach((l,li)=>{
+  if(l.type==='walk'){s+=l.items.map((it,i)=>one(it,i,l.fl,li===0&&i===0)).join('');sum.push(...l.items.map(i=>fx(i.r.t)));}
+  else{s+=`<details><summary>${ST[l.id]} · floor ${l.fl} → ${l.fl-1} · ${fx(l.s)} m → ${fx(l.s/p.vs)} s</summary><div class="eq"><span class="lbl">Formula (ULM)</span>t = s / v_stairs<span class="lbl">Substitution</span>t = ${fx(l.s)} / ${fx(p.vs,3)}<span class="lbl">Answer</span><b>t = ${fx(l.s/p.vs,3)} s</b></div></details>`;sum.push(fx(l.s/p.vs));}});
+ s+=`<details open><summary>Total and comparison (floor ${SF} → ${TF})</summary><div class="eq">t_manual = ${sum.join(' + ')} = <b>${fx(best.man)} s</b><br>t_program (Δt = ${p.dt} s) = <b>${fx(best.sim.total)} s</b><br>difference = |${fx(best.sim.total)} − ${fx(best.man)}| / ${fx(best.man)} × 100% = <b>${fx(Math.abs(best.sim.total-best.man)/best.man*100)}%</b></div></details>`;
+ $('segcalc').innerHTML=s;
+}
+
+/* Map clicks */
+function onMap(e){
+ const cv=e.currentTarget,fl=+cv.dataset.f,cs=cv.clientWidth/W,x=Math.floor(e.offsetX/cs),y=Math.floor(e.offsetY/cs),F=FL[fl];
+ if(x<0||y<0||x>=W||y>=H)return;const mode=document.querySelector('input[name=mode]:checked').value;
+ if(mode==='start'){if(fl!==SF||!walk(F,x,y)||F.g[y][x]==='S')return;start={x,y};
+  const r=F.rooms.find(r=>x>r.x0&&x<r.x1&&y>r.y0&&y<r.y1);roomSel.value=r&&[...roomSel.options].some(o=>o.value===r.name)&&r.cx===x&&r.cy===y?r.name:'';}
+ else{if(!'.=D'.includes(F.g[y][x])||(fl===SF&&x===start.x&&y===start.y))return;const k=y*W+x;F.obs.has(k)?F.obs.delete(k):F.obs.add(k);}
+ render();}
+roomSel.onchange=()=>{const r=FL[SF].rooms.find(r=>r.name===roomSel.value);if(r){start={x:r.cx,y:r.cy};render();}};
+$('clearObs').onclick=()=>{FLOORS.forEach(f=>FL[f].obs.clear());render();};
+$('preset').onchange=()=>{const v=$('preset').value;if(!v)return;const[m,h,vm,a]=v.split(',');$('m').value=m;$('h').value=h;if(vm){$('vmM').value=vm;$('aM').value=a;$('meas').checked=true;}render();};
+
+/* Copy CSV */
+const copy=(txt,msg)=>{navigator.clipboard.writeText(txt).then(()=>$('cpMsg').textContent=msg,()=>$('cpMsg').textContent='The browser refused to copy. Try again.');};
+$('cpR').onclick=()=>copy('mission,route,flat_walk_m,corners,stairs_m,t_manual_s,t_program_s,difference_percent\n'+RS.map(r=>[`floor${SF}-floor${TF}`,r.name,r.flat,r.corn,fx(r.stairs,3),fx(r.man,3),fx(r.sim.total,3),fx(Math.abs(r.sim.total-r.man)/r.man*100,3)].join(',')).join('\n'),'Route table copied. Paste it into Excel or Google Sheets.');
+$('cpF').onclick=()=>{if(!best)return;copy('t_s,floor,x_m,y_m,v_m_per_s,distance_m\n'+best.sim.fr.map(f=>[fx(f.t,3),f.fl==='S'?`stairs ${f.from}-${f.from-1}`:f.fl,fx(f.x,3),fx(f.y,3),fx(f.v,3),fx(f.dist,3)].join(',')).join('\n'),'Time data of the fastest route copied.');};
+
+/* Remember inputs in this browser */
+const ids=['m','h','kond','F','cad','meas','vmM','aM','vsM','dt','nM','nE','rM','rE','tM','tE','lM','lE','spd','from','to'];
+function save(){try{localStorage.setItem('misiEvakuasi2',JSON.stringify(Object.fromEntries(ids.map(i=>[i,$(i).type==='checkbox'?$(i).checked:$(i).value]))));}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem('misiEvakuasi2')||'null');if(s)for(const i of ids)if(i in s){if($(i).type==='checkbox')$(i).checked=s[i];else $(i).value=s[i];}}catch(e){}
+
+document.querySelectorAll('.card input,.card select').forEach(el=>{if(!['spd','preset'].includes(el.id)&&!el.dataset.f)el.addEventListener('change',render);});
+const ro=new ResizeObserver(()=>{if(!anim&&best!==undefined)drawAll(best,null);});
+setup(false);
+}
+</script>
+</body>
+</html>
